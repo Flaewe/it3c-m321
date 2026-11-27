@@ -21,3 +21,7 @@ dist/
 
 # Vite-Build der Web-App (wird im Docker-Build erzeugt)
 web-ui/dist/
+
+# grill-me
+.grill/
+docs/grill-protokoll-*.md
