@@ -177,6 +177,8 @@ Das Schreiben muss innerhalb von `exchange(…)` passieren. Dies liegt daran, da
 
 **Fehler beim Verbindungsaufbau:** Erreicht das Gateway den chat-service nicht, wirft `exchange(…)` eine `ResourceAccessException`, bevor etwas an den Browser geschrieben wurde. Das Gateway antwortet dann mit 502 und `text/plain`, nicht mit `text/event-stream` (3.7). Was die Seite dann macht, steht in 5.6.
 
+**Abbruch, während der Stream offen ist:** Wird der chat-service gestoppt, während ein Stream läuft (S5), bricht das Lesen innerhalb von `exchange(…)` ab. Das Gateway beendet die Antwort an den Browser dann normal. Es schreibt keinen 502, weil die Antwort schon läuft und Status und Kopfzeilen längst verschickt sind. Mit dem normalen Ende verbindet sich EventSource von selbst neu (5.6, Fall 1). Dasselbe gilt, wenn der Browser trennt: Das Gateway hört auf zu lesen und schliesst die Verbindung zum chat-service.
+
 ### 3.4 Verlauf (neu)
 
 ```http
@@ -218,6 +220,7 @@ Content-Type: application/json
 
 - Der chat-service startet und stellt live zu, auch wenn PostgreSQL beim Start fehlt.
 - Damit das sicher so ist, wird `spring.datasource.hikari.initialization-fail-timeout=-1` und `spring.sql.init.mode=never` gesetzt. Zudem bekommt der chat-service kein JPA und kein Flyway, weil beide beim Start eine Verbindung brauchen.
+- Zudem wird `spring.datasource.hikari.connection-timeout=2000` gesetzt. Ohne diese Einstellung würde `/history` bei fehlender Datenbank 30 Sekunden warten, bevor der 503 kommt, und so lange würde die Seite auf den Verlauf warten.
 - `GET /history` fängt Datenbankfehler (`DataAccessException`) ab und antwortet dann mit `503` und «Verlauf nicht verfügbar.».
 
 ### 3.5 Die zwei festen Räume
@@ -241,63 +244,40 @@ Die Seite funktioniert nur, wenn das Backend an mehreren Stellen angepasst wird.
 
 | Wo | Änderung | Begründung |
 |---|---|---|
-| web-gateway, `SecurityConfig.java` | `/`, die statischen Dateien und die drei `/api/…`-Pfade ohne Token zulassen | Heute steht in Zeile 42 `anyRequest().authenticated()`. Ohne Login würde deshalb jeder Aufruf mit 401 abgelehnt. In dieser Ausbaustufe gibt es jedoch keine Anmeldung (1.2). |
-| web-gateway, Weiterleitung | Ist der chat-service nicht erreichbar, mit `502` und `text/plain` antworten | Der Browser erreicht das Gateway weiterhin, nur das Gateway bekommt keine Verbindung zum chat-service. Ohne eigene Antwort käme ein 500 mit Spring-Fehlerseite, und die Seite könnte diesen Fall nicht von anderen Fehlern unterscheiden (S7). |
-| web-gateway, Stream-Weiterleitung | RestClient mit `exchange(…)`, Zeile für Zeile mit `flush()`, `Last-Event-ID` weiterreichen, `spring.mvc.async.request-timeout=-1` | Siehe 3.3. Ohne `exchange(…)` würde der Stream nie beim Browser ankommen. Ohne `Last-Event-ID` wäre das Nachholen aus Bewertung 2 hinter dem Gateway tot. Ohne das Zeitlimit auszuschalten, würde Spring den Stream nach etwa 30 Sekunden schliessen. |
-| web-gateway, `Dockerfile` | Neue Node-Stufe baut die web-ui, das Ergebnis wird vor dem Maven-Build nach `src/main/resources/static/` kopiert | Das Blatt verlangt: «Wer ein Build-Werkzeug braucht, baut im Dockerfile». Spring Boot liefert alles unter `static/` von selbst aus. |
-| `docker-compose.yml` | Build-Kontext des Gateways ist das Wurzelverzeichnis. Der chat-service bekommt die Verbindungsdaten der Datenbank aus der bestehenden `.env`, aber bewusst **kein** `depends_on: postgres` | Das Dockerfile des Gateways braucht den Ordner `web-ui`. Der chat-service braucht `POSTGRES_DB`, `POSTGRES_USER` und `POSTGRES_PASSWORD` für `/history`. Ein `depends_on: postgres` würde jedoch «startet auch ohne Datenbank» (3.4) widersprechen. |
+| web-gateway, `SecurityConfig.java` | Die drei `/api/…`-Pfade und `/error` ohne Token zulassen | Heute steht in Zeile 42 `anyRequest().authenticated()`. Ohne Login würde deshalb jeder Aufruf mit 401 abgelehnt. In dieser Ausbaustufe gibt es jedoch keine Anmeldung (1.2). Warum auch `/error` dazugehört, steht unten. |
+| web-gateway, `ChatProxyController` (neu) | Senden, Verlauf und Stream weiterleiten. Ist der chat-service nicht erreichbar, mit `502` und `text/plain` antworten | Der Browser erreicht das Gateway weiterhin, nur das Gateway bekommt keine Verbindung zum chat-service. Ohne eigene Antwort käme ein 500 mit Spring-Fehlerseite, und die Seite könnte diesen Fall nicht von anderen Fehlern unterscheiden (S7). |
+| web-gateway, Stream-Weiterleitung | RestClient mit `exchange(…)`, Zeile für Zeile mit `flush()`, `Last-Event-ID` weiterreichen, kein Zeitlimit | Siehe 3.3. Ohne `exchange(…)` würde der Stream nie beim Browser ankommen. Ohne `Last-Event-ID` wäre das Nachholen aus Bewertung 2 hinter dem Gateway tot. Mit einem Zeitlimit würde der Stream nach etwa 30 Sekunden geschlossen. |
+| web-gateway, `Dockerfile` | Keine Änderung nötig, nur prüfen | Das Dockerfile hat schon eine Stufe `ui` mit `node:22-alpine`, die die web-ui baut und nach `static/` kopiert. Das erfüllt das Blatt: «Wer ein Build-Werkzeug braucht, baut im Dockerfile». Spring Boot liefert alles unter `static/` von selbst aus. |
+| `docker-compose.yml` | Der chat-service bekommt `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER` und `POSTGRES_PASSWORD`, aber bewusst **kein** `depends_on: postgres` | Der chat-service braucht die Verbindungsdaten für `/history`. Er liest sie mit denselben Variablen wie der batch-writer (Spec batch-writer 5.1). Ein `depends_on: postgres` würde jedoch «startet auch ohne Datenbank» (3.4) widersprechen. |
 | chat-service | Neuer Endpunkt `GET /history`, Start auch ohne Datenbank | Siehe 3.4. |
 
-**Dockerfile des Gateways, neue Teile:**
+**Schon vorhanden und unverändert:** Die statischen Pfade sind in `SecurityConfig.java` Zeile 41 schon freigegeben, und CSRF ist in Zeile 56 schon ganz ausgeschaltet (`csrf.disable()`). Der Build-Kontext des Gateways ist schon das Wurzelverzeichnis, und die `.dockerignore` schliesst `**/node_modules/` und `web-ui/dist/` schon aus.
 
-```dockerfile
-# Neu: Stufe für die web-ui
-FROM node:22 AS ui
-WORKDIR /ui
-COPY web-ui/package*.json ./
-RUN npm ci
-COPY web-ui/ ./
-RUN npm run build
+**Gateway ohne Token, neue Regel:**
 
-# In der bestehenden Build-Stufe des Gateways, vor dem Maven-Build:
-COPY --from=ui /ui/dist/ web-gateway/src/main/resources/static/
+```java
+.requestMatchers("/api/messages", "/api/stream", "/api/history", "/error").permitAll()
 ```
 
-Die Maven-Stufe und die Laufzeit-Stufe bleiben so, wie sie heute sind. Eine `.dockerignore` im Wurzelverzeichnis schliesst `node_modules` aus, damit der lokale Ordner nicht ins Image kopiert wird.
+Sie steht vor `anyRequest().authenticated()`. Diese Regel bleibt für alles andere bestehen. So kann Keycloak in einer späteren Ausbaustufe wieder für die `/api/…`-Pfade verwendet werden.
+
+**Warum auch `/error`:** Antwortet das Gateway selbst mit einem Fehler, zum Beispiel 400 bei `roomId=abc`, leitet Spring intern auf `/error` weiter. Fällt `/error` unter `anyRequest().authenticated()`, bekommt der Browser 401 statt 400. Ein Test dafür braucht einen echten Port (`RANDOM_PORT`), weil MockMvc diese interne Weiterleitung nicht macht.
 
 **`docker-compose.yml`, neue Teile:**
 
 ```yaml
-web-gateway:
-  build:
-    context: .
-    dockerfile: web-gateway/Dockerfile
-
 chat-service:
   environment:
-    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
-    SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
-    SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_HOST: postgres
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
   # bewusst kein depends_on: postgres, siehe 3.4
 ```
 
 Docker Compose liest die `.env` im Wurzelverzeichnis von selbst und setzt die Werte für `${…}` ein.
 
-**Gateway ohne Token, als Beispiel:**
-
-```java
-.authorizeHttpRequests(auth -> auth
-    .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico").permitAll()
-    .requestMatchers("/api/messages", "/api/stream", "/api/history").permitAll()
-    .anyRequest().authenticated())
-.csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
-```
-
-`anyRequest().authenticated()` bleibt für alles andere bestehen. So kann Keycloak in einer späteren Ausbaustufe wieder für die `/api/…`-Pfade verwendet werden.
-
-Falls CSRF im Gateway aktiv ist, würde Spring Security jedes `POST /api/messages` ohne CSRF-Token mit 403 ablehnen. Deshalb wird CSRF für `/api/**` ausgeschaltet. Das ist hier kein Risiko. Dies liegt daran, dass CSRF Sitzungen schützt, die über Cookies laufen. Ohne Anmeldung gibt es jedoch keine Sitzung und kein Cookie, das eine fremde Seite missbrauchen könnte.
-
-**502 im Gateway:** RestClient wirft eine `ResourceAccessException`, wenn er den chat-service nicht erreicht (Verbindung abgelehnt oder Name nicht auflösbar). Ein `@ExceptionHandler` fängt sie ab und antwortet mit `502` und «Chat-Dienst nicht erreichbar.». Das gilt für alle drei `/api/…`-Pfade, auch für den Stream.
+**502 im Gateway:** RestClient wirft eine `ResourceAccessException`, wenn er den chat-service nicht erreicht (Verbindung abgelehnt oder Name nicht auflösbar). Ein `@ExceptionHandler` fängt sie ab und antwortet mit `502` und «Chat-Dienst nicht erreichbar.». Das gilt für alle drei `/api/…`-Pfade, auch für den Stream. Der Handler steht im `ChatProxyController` und nicht in einem globalen `@RestControllerAdvice`. Dies liegt daran, dass ein globaler Handler auch eine `ResourceAccessException` aus dem `KeycloakProxyController` fangen würde. Bei einem Keycloak-Fehler stünde dann «Chat-Dienst nicht erreichbar.».
 
 ---
 
