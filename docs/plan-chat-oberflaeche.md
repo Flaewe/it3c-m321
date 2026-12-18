@@ -1,6 +1,7 @@
 # Umsetzungsplan — Chat-Oberfläche (web-ui)
 
 **Spezifikation:** [`spec-chat-oberflaeche.md`](spec-chat-oberflaeche.md)
+
 Jeder Schritt ist so klein, dass man ihn in einer Lektion mitlesen kann. Zudem hat jeder Schritt einen Test, der ihn belegt, und wird ein Commit.
 
 ---
@@ -95,6 +96,12 @@ Gegenprobe: `Collections.reverse` vorübergehend auskommentieren. Dann muss der 
 
 **Geprüft und korrigiert:**
 
+- `.\mvnw -pl chat-service test "-Dtest=MessageHistoryRepositoryIntegrationTest"`: 4 Tests, alle grün.
+- Gegenprobe ohne `Collections.reverse`: 2 Tests rot. Beim Test mit den 60 Nachrichten stand «Nachricht 60» oben statt «Nachricht 11». Zudem wurde `ignoresMessagesOfOtherRooms` rot, weil A2 und A1 vertauscht waren. Die Zeile ist wieder zurückgestellt.
+- Danach alle Tests des chat-service: 37 bestehende Tests rot, mit «Failed to configure a DataSource: 'url' attribute is not specified». Mit `spring-boot-starter-jdbc` baut Spring beim Start eine DataSource, und dafür braucht die Autokonfiguration eine URL. Die kam laut Plan aber erst in Schritt 2. Deshalb ist der yml-Block vorgezogen, siehe «Änderungen nach dem Push». Danach waren alle 45 Tests grün, 41 alte und 4 neue.
+- `sent_at` wird mit `getObject(…, OffsetDateTime.class)` gelesen, nicht mit `getTimestamp`. So gibt es keinen Umweg über `java.sql.Timestamp`, der von der Zeitzone der JVM abhängt. Den Kommentar in `MessageHistoryRepository` habe ich entsprechend präzisiert.
+- `@JdbcTest` rollt jeden Test zurück, bei PostgreSQL auch das `CREATE TABLE`. Deshalb scheitert der zweite Test nicht mit «relation already exists». Mit `@SpringBootTest` würde er genau daran scheitern, und zudem würde der ganze Kontext mit RabbitMQ starten.
+
 ---
 
 ## Schritt 2 — chat-service: `GET /history`, auch ohne Datenbank
@@ -104,6 +111,8 @@ Gegenprobe: `Collections.reverse` vorübergehend auskommentieren. Dann muss der 
 **Warum hier:** Das Lesen ist in Schritt 1 geprüft. Jetzt kommt HTTP dazu. Zudem ist das die Stelle, an der S5 aus Bewertung 2 kaputtgehen könnte: Startet der chat-service nicht mehr ohne Datenbank, ist der Live-Weg ohne Datenbank tot. Das muss geprüft sein, bevor der Dienst in den Stack kommt.
 
 **KI-Auftrag im Wortlaut:**
+
+*Dieser Auftrag gilt mit der Änderung (Schritt 1 und 2) unter «Änderungen nach dem Push». Punkt 3 ist schon in Schritt 1 erledigt, und die zwei Tests schreiben ihre Daten wirklich in die Datenbank.*
 
 > Lies `CLAUDE.md`, die Globalen Vorgaben in `docs/plan-chat-oberflaeche.md` und in `docs/spec-chat-oberflaeche.md` den Abschnitt 3.4 ganz, vor allem «Der chat-service startet auch ohne Datenbank». Lies die vorhandenen Klassen `StreamController` und `ChatServiceApplicationTest`.
 >
@@ -658,3 +667,19 @@ docker run --rm -v "${PWD}/web-ui:/app" -w /app node:22 sh -c "npm ci && npx vit
 | S6 `<img>`, lange Wörter, leere Nachricht | 7, 8 | 12 |
 | S7 chat-service gestoppt | 4, 8 | 12 |
 | S8 Kommentare, Namen, README, `.env`, `node_modules` | alle Schritte | 11, 12 |
+
+---
+
+## Änderungen nach dem Push
+
+### Änderung (Schritt 1 und 2): yml-Block vorziehen, Testdaten wirklich schreiben
+
+**Änderung (Schritt 1 und 2):**
+
+- Der yml-Block aus Schritt 2, Punkt 3 kommt schon in Schritt 1.
+- In Schritt 2 schreiben `HistoryControllerIntegrationTest` und `HistoryWithoutDatabaseIntegrationTest` ihre Daten wirklich in die Datenbank: `CREATE TABLE IF NOT EXISTS` einmal vor allen Tests, `TRUNCATE message` in `@BeforeEach`. Kein Zurückrollen.
+
+**Änderungsgrund:**
+
+- Mit `spring-boot-starter-jdbc` baut Spring beim Start eine DataSource. Ohne `spring.datasource.url` scheitert der Start, und 37 bestehende Tests wurden rot. Mit dem Block sind alle 45 grün.
+- Bei `RANDOM_PORT` läuft der HTTP-Aufruf in einem anderen Thread mit eigener Verbindung. Er sieht keine Zeilen aus einer noch offenen Test-Transaktion und bekäme `[]`.
