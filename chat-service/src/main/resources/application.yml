@@ -1,6 +1,24 @@
 spring:
   application:
     name: chat-service
+  datasource:
+    # Dieselben Variablen wie beim batch-writer (Spec batch-writer 5.1).
+    # Die Vorgabewerte gelten beim Start ausserhalb von Docker.
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:chat}
+    username: ${POSTGRES_USER:chat}
+    password: ${POSTGRES_PASSWORD:}
+    hikari:
+      # Der Verbindungs-Pool startet auch, wenn die Datenbank beim Start
+      # fehlt. Der Live-Weg darf nicht von der Datenbank abhängen (Spec 3.4).
+      initialization-fail-timeout: -1
+      # Ohne diese Einstellung wartet /history bei fehlender Datenbank
+      # 30 Sekunden, bevor der 503 kommt. So lange würde die Seite warten.
+      connection-timeout: 2000
+  sql:
+    init:
+      # Spring versucht beim Start kein SQL-Skript auszuführen. Die Tabelle
+      # legt allein der batch-writer an.
+      mode: never
   rabbitmq:
     # Im Docker-Netz heisst der Broker "rabbitmq". Beim Start ausserhalb
     # von Docker greift der Vorgabewert "localhost".
