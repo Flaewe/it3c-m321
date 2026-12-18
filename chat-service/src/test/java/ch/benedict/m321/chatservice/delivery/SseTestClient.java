@@ -22,8 +22,11 @@ import java.util.List;
  * Bewusst von Hand mit java.net.http statt mit einer Bibliothek: So sieht
  * man beim Lesen, dass SSE nur Textzeilen über eine offene HTTP-Verbindung
  * sind.
+ *
+ * Die Klasse ist public, weil auch der Test für den Verlauf ohne Datenbank
+ * (Paket history) sie benutzt.
  */
-class SseTestClient implements AutoCloseable {
+public class SseTestClient implements AutoCloseable {
 
     /** Ein eigener HttpClient pro Verbindung, damit close() wirklich trennt. */
     private final HttpClient httpClient;
@@ -46,7 +49,7 @@ class SseTestClient implements AutoCloseable {
      * lastEventId darf null sein. Dann geht keine Kopfzeile Last-Event-ID
      * mit, wie bei einem Client, der sich zum ersten Mal verbindet.
      */
-    SseTestClient(String url, String lastEventId) {
+    public SseTestClient(String url, String lastEventId) {
         // HTTP/1.1 ausdrücklich: Sonst versucht der Client zuerst HTTP/2.
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
@@ -66,17 +69,17 @@ class SseTestClient implements AutoCloseable {
     }
 
     /** Die Werte aller id:-Zeilen bisher, in der Reihenfolge des Eintreffens. */
-    synchronized List<String> ids() {
+    public synchronized List<String> ids() {
         return new ArrayList<>(ids);
     }
 
     /** Die Werte aller data:-Zeilen bisher, in der Reihenfolge des Eintreffens. */
-    synchronized List<String> data() {
+    public synchronized List<String> data() {
         return new ArrayList<>(data);
     }
 
     /** Der Content-Type der Antwort, oder null, solange noch keine Antwort da ist. */
-    synchronized String contentType() {
+    public synchronized String contentType() {
         return contentType;
     }
 
@@ -85,7 +88,7 @@ class SseTestClient implements AutoCloseable {
      * maxWaitMillis. Gibt danach einfach zurück. Ob es gereicht hat, prüft
      * der Test selbst mit ids().
      */
-    void waitForEvents(int expectedCount, long maxWaitMillis) throws InterruptedException {
+    public void waitForEvents(int expectedCount, long maxWaitMillis) throws InterruptedException {
         long deadline = System.currentTimeMillis() + maxWaitMillis;
         List<String> current = ids();
         while (current.size() < expectedCount && System.currentTimeMillis() < deadline) {
