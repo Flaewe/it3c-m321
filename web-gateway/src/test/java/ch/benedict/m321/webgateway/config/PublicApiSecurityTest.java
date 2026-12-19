@@ -19,10 +19,9 @@ import org.springframework.http.ResponseEntity;
  * intern auf /error weiter. MockMvc macht diese Weiterleitung nicht, und
  * ein geschütztes /error würde dort nie auffallen.
  *
- * <p>Der chat-service läuft hier nicht. Senden und Verlauf antworten deshalb
- * mit 502, und solange es die Weiterleitung des Streams noch nicht gibt,
- * antwortet /api/stream mit 404. Wichtig ist nur, dass die Antwort nicht 401
- * oder 403 ist. Was sonst kommt, prüfen die Tests der Weiterleitungen.
+ * <p>Der chat-service läuft hier nicht. Senden, Stream und Verlauf antworten
+ * deshalb mit 502. Wichtig ist nur, dass die Antwort nicht 401 oder 403 ist.
+ * Was sonst kommt, prüfen die Tests der Weiterleitungen.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PublicApiSecurityTest {
