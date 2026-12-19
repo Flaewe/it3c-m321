@@ -435,6 +435,15 @@ Gegenprobe: In `MessageItem` den Inhalt vorübergehend mit `dangerouslySetInnerH
 
 **Geprüft und korrigiert:**
 
+- `npx vitest run src/MessageItem.test.jsx` im Container ohne `-e TZ`: 4 Tests, alle grün. Danach alle Tests der web-ui: 8 Tests, alle grün.
+- Gegenprobe mit `dangerouslySetInnerHTML`: rot. Beim ersten Versuch scheiterte jedoch schon `getByText`, weil aus dem Text ein echtes `<img>`-Element geworden war und kein Text mehr im DOM stand. Die Prüfung auf `<img>` lief deshalb gar nicht. Ich habe die Reihenfolge im Test umgestellt. Jetzt scheitert er genau an `expected <img src="x" onerror="alert(1)"></img> to be null`.
+- Zusätzliche Gegenprobe ohne `process.env.TZ` in der Setup-Datei: Die 3 Tests mit Uhrzeit werden rot. Die Setup-Datei setzt die Zeitzone also wirklich.
+- Beide Gegenproben sind zurückgestellt.
+- In der Setup-Datei steht zudem `cleanup()`. Dies liegt daran, dass Vitest ohne `globals` läuft und React Testing Library dann nicht von selbst nach jedem Test aufräumt. Sonst lägen die gerenderten Nachrichten eines Tests noch im DOM des nächsten.
+- jsdom lädt keine Bilder und löst `onerror` deshalb nie aus. Ein Test auf einen Aufruf von `alert` wäre immer grün, auch mit der Lücke. Darum prüft der Test das `<img>`-Element.
+- `MessageList` nimmt `message.id` als `key` und nicht den Index. Mit dem Index würde React beim Einfügen älterer Nachrichten davor die falschen Elemente wiederverwenden.
+- `overflow-wrap: anywhere` steht nur auf `.message-list`, weil die Eigenschaft vererbt wird. Sie bricht nur Wörter um, die allein nicht in eine Zeile passen. `word-break: break-all` würde dagegen jedes Wort am Zeilenende zerhacken.
+
 ---
 
 ## Schritt 8 — web-ui: Senden und Fehler anzeigen
