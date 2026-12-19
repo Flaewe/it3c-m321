@@ -259,6 +259,13 @@ Gegenprobe: Den `@ExceptionHandler` vorübergehend entfernen. Dann müssen beide
 
 **Geprüft und korrigiert:**
 
+- `.\mvnw -pl web-gateway test "-Dtest=ChatServiceProxyIntegrationTest"`: 6 Tests, alle grün. Danach alle Tests des web-gateway: 20 Tests, alle grün.
+- Gegenprobe ohne den `@ExceptionHandler`: rot, weil 500 statt 502 kam.
+- Neu ist die Einstellung `CHAT_SERVICE_URL`. Sie muss in Schritt 11 in die `.env.example`. Zudem gibt es ein Zeitlimit von 2 Sekunden, aber nur für den Aufbau der Verbindung und nicht für das Lesen. Sonst würde es in Schritt 5 den Stream abbrechen.
+- `defaultStatusHandler(HttpStatusCode::isError, …)` mit leerem Körper ist nötig. Ohne diese Zeile wirft RestClient bei 4xx und 5xx eine Ausnahme. Der `@ExceptionHandler` fängt jedoch nur `ResourceAccessException`, also käme 500 statt der Antwort des chat-service, und die Seite zeigte «Nachricht nicht gesendet: unbekannter Fehler.».
+- `answers502WhenChatServiceIsStopped` startet die Attrappe im `finally` auf demselben Port neu. Dies liegt daran, dass der Spring-Kontext die Adresse beim Start festhält und für alle Tests der Klasse im Cache bleibt. Mit einem neuen Port bekämen alle späteren Tests 502. Das `finally` sorgt dafür, dass ein roter Test die anderen nicht mitreisst.
+- Die Adresse für `/history` wird mit Platzhaltern gebaut und nicht mit `URI.create` wie im `KeycloakProxyController`. Das ist unbedenklich, weil nur eine `UUID` und ein `int` hineinkommen und nie rohe Zeichen aus dem Browser.
+
 ---
 
 ## Schritt 5 — web-gateway: Den Stream weiterreichen
