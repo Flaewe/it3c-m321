@@ -22,6 +22,9 @@ import java.util.Map;
  *
  * <p>Pro Test legt man fest, wie die Attrappe auf welchen Pfad antwortet. Sie
  * merkt sich jede Anfrage, damit der Test prüfen kann, was angekommen ist.
+ *
+ * <p>Für den Stream kann sie eine Antwort mit text/event-stream offen halten.
+ * Der Test entscheidet dann selbst, wann sie welche Zeilen schreibt.
  */
 class FakeChatService {
 
@@ -30,14 +33,24 @@ class FakeChatService {
     }
 
     /** Was bei der Attrappe angekommen ist. */
-    record ReceivedRequest(String method, String path, String query, String contentType, String body) {
+    record ReceivedRequest(String method, String path, String query, String contentType,
+                           String lastEventId, String body) {
     }
+
+    /** Der Pfad, auf dem die Attrappe einen Stream offen halten kann. */
+    private static final String STREAM_PATH = "/stream";
 
     private final HttpServer server;
 
     private final Map<String, CannedResponse> responses = new HashMap<>();
 
     private final List<ReceivedRequest> receivedRequests = new ArrayList<>();
+
+    /** Ob die Attrappe auf /stream einen offenen Stream liefert statt einer festen Antwort. */
+    private boolean streamEnabled;
+
+    /** Der offene Stream zum Gateway, oder null, solange keiner offen ist. */
+    private HttpExchange openStream;
 
     /** Startet die Attrappe auf einem freien Port. */
     static FakeChatService start() throws IOException {
@@ -89,11 +102,57 @@ class FakeChatService {
     synchronized void reset() {
         responses.clear();
         receivedRequests.clear();
+        streamEnabled = false;
+        if (openStream != null) {
+            openStream.close();
+            openStream = null;
+        }
+    }
+
+    /**
+     * Ab jetzt antwortet die Attrappe auf /stream mit 200 und text/event-stream
+     * und hält die Verbindung offen, so wie der echte chat-service.
+     */
+    synchronized void enableStream() {
+        streamEnabled = true;
+    }
+
+    /**
+     * Wartet, bis das Gateway sich mit dem Stream verbunden hat, höchstens
+     * maxWaitMillis. Gibt zurück, ob es geklappt hat.
+     */
+    boolean waitForOpenStream(long maxWaitMillis) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + maxWaitMillis;
+        boolean open = hasOpenStream();
+        while (!open && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            open = hasOpenStream();
+        }
+        return open;
+    }
+
+    /**
+     * Schreibt ein Ereignis in den offenen Stream, so wie Spring es im
+     * chat-service tut: id:, data: und eine Leerzeile. Danach flush(), damit
+     * es sofort beim Gateway ist.
+     */
+    synchronized void sendEvent(String id, String data) throws IOException {
+        String event = "id:" + id + "\n" + "data:" + data + "\n\n";
+        byte[] bytes = event.getBytes(StandardCharsets.UTF_8);
+        OutputStream output = openStream.getResponseBody();
+        output.write(bytes);
+        output.flush();
+    }
+
+    /** Ob gerade ein Stream zum Gateway offen ist. */
+    private synchronized boolean hasOpenStream() {
+        return openStream != null;
     }
 
     /**
      * Beendet den Server sofort. Danach lehnt der Port jede Verbindung ab,
-     * so wie ein gestoppter chat-service.
+     * so wie ein gestoppter chat-service. Ein offener Stream bricht dabei
+     * mitten drin ab, ohne sauberes Ende, so wie bei docker compose stop.
      */
     void stop() {
         server.stop(0);
@@ -107,6 +166,11 @@ class FakeChatService {
         ReceivedRequest received = readRequest(exchange);
         String path = received.path();
         CannedResponse response = rememberAndFindResponse(received, path);
+
+        if (shouldOpenStream(path)) {
+            openStream(exchange);
+            return;
+        }
 
         if (response.contentType() != null) {
             exchange.getResponseHeaders().set("Content-Type", response.contentType());
@@ -124,9 +188,28 @@ class FakeChatService {
         String path = exchange.getRequestURI().getPath();
         String query = exchange.getRequestURI().getQuery();
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        String lastEventId = exchange.getRequestHeaders().getFirst("Last-Event-ID");
         byte[] bodyBytes = exchange.getRequestBody().readAllBytes();
         String body = new String(bodyBytes, StandardCharsets.UTF_8);
-        return new ReceivedRequest(method, path, query, contentType, body);
+        return new ReceivedRequest(method, path, query, contentType, lastEventId, body);
+    }
+
+    /** Ob diese Anfrage einen offenen Stream bekommen soll. */
+    private synchronized boolean shouldOpenStream(String path) {
+        return streamEnabled && STREAM_PATH.equals(path);
+    }
+
+    /**
+     * Schickt die Kopfzeilen eines Streams und hält die Verbindung offen.
+     * Länge 0 heisst bei diesem Server: Der Körper kommt in Stücken, und
+     * sein Ende ist offen.
+     */
+    private void openStream(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        synchronized (this) {
+            openStream = exchange;
+        }
     }
 
     /**
