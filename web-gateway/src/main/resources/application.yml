@@ -15,6 +15,12 @@ keycloak:
   # Weicht sie ab, scheitert jeder Login — PLANUNG.md, offener Punkt 11.
   issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/auth/realms/chat}
 
+chat-service:
+  # Wohin das Gateway Senden, Stream und Verlauf weiterreicht (Spec 3.1).
+  # Im Docker-Netz heisst der Dienst "chat-service". Die Tests biegen die
+  # Adresse auf einen eigenen kleinen Server um.
+  url: ${CHAT_SERVICE_URL:http://chat-service:8080}
+
 server:
   port: 8080
 
