@@ -209,6 +209,13 @@ Danach beides zurückstellen.
 
 **Geprüft und korrigiert:**
 
+- `.\mvnw -pl web-gateway test "-Dtest=PublicApiSecurityTest"`: 4 Tests, alle grün. Die drei `/api/…`-Pfade antworten heute mit 404, weil es die Weiterleitungen erst ab Schritt 4 gibt. Das habe ich mit einer vorübergehenden Ausgabe im Test nachgesehen.
+- Gegenprobe 1 ohne die Zeile mit den drei `/api/…`-Pfaden: 3 Tests rot, mit 401.
+- Gegenprobe 2 ohne `/error` im `permitAll()`: ebenfalls 3 Tests rot, mit 401, obwohl die drei `/api/…`-Pfade selbst noch freigegeben sind. Der Weg dorthin: Es gibt keinen Handler, also ruft Spring `sendError(404)` auf. Tomcat leitet intern auf `/error` weiter, und die Anfrage läuft ein zweites Mal durch die Security, diesmal mit dem Typ `ERROR`. `/error` fällt unter `anyRequest().authenticated()`, und der Entry Point antwortet mit 401. MockMvc macht diese Weiterleitung nicht, darum braucht der Test `RANDOM_PORT`.
+- Danach alle Tests des web-gateway: 14 Tests, alle grün.
+- `otherPathsStillNeedToken` prüft bewusst `/api/me` und keinen erfundenen Pfad. `/api/me` ist der nächste Nachbar mit demselben Präfix `/api/`. Er zeigt, ob ein zu breites Muster wie `/api/**` etwas Geschütztes mit freigibt.
+- `sendingNeedsNoTokenAndNoCsrfToken` hält eine Voraussetzung fest, die schon besteht: `csrf.disable()` in Zeile 56. Der Test wird rot, sobald CSRF wieder eingeschaltet wird. Dann kommt 403 vom `CsrfFilter`, und zwar vor der Autorisierung, sodass auch das `permitAll()` nicht hilft.
+
 ---
 
 ## Schritt 4 — web-gateway: Senden und Verlauf weiterleiten, 502 wenn der chat-service fehlt
