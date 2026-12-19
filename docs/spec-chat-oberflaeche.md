@@ -239,6 +239,7 @@ Die Liste steht im Frontend-Code als Konstante. Es gibt kein `POST /rooms` und k
 - **Keine Benachrichtigungen** nach einem Tab-Wechsel oder im Hintergrund.
 - **Keine vollständige Offline-Zustellung.** Nach einer Unterbrechung lädt die Seite den Verlauf neu (5.6). Was in der Lücke lag, kommt dadurch zurück, jedoch nur, wenn der batch-writer es schon in die Datenbank geschrieben hat und es zu den neuesten 50 des Raums gehört.
 - **Kein Scrollen in den Verlauf.** Es gibt nur die neuesten 50 Nachrichten. Ein «weitere laden»-Knopf wäre zwar kein Extra, ist aber auch nicht gefordert.
+- **Kein erneuter Versuch, solange der Stream offen ist.** Die Seite lädt den Verlauf nur bei `onopen` (5.3, 5.6). Ist PostgreSQL beim Betreten des Raums noch nicht bereit, zum Beispiel direkt nach `docker compose up`, weil der chat-service bewusst kein `depends_on: postgres` hat (3.4), erscheint «Verlauf zurzeit nicht verfügbar.». Kommt die Datenbank kurz darauf, bleibt der Hinweis stehen, bis es ein neues `onopen` gibt: beim nächsten Betreten des Raums, nach einem Neuladen oder nach einer Neuverbindung des Streams. Live-Nachrichten kommen in der ganzen Zeit trotzdem an. Das ist bewusst so: Der Fall ist selten, weil PostgreSQL meist vor dem chat-service bereit ist, und ein zusätzlicher Timer im Hook wäre ein Extra, das niemand prüft (Abschnitt 7).
 
 ### 3.7 Nötige Änderungen am Backend
 
