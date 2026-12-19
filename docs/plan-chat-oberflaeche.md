@@ -654,6 +654,15 @@ Erwartet: beide ohne Ausgabe.
 
 **Geprüft und korrigiert:**
 
+- Dockerfile, Build-Kontext und `.dockerignore` waren schon passend und sind nur geprüft, nicht geändert. Die Stufe `ui` ruft `npm ci` und `npm run build` auf, und seit Schritt 6 ist `build` nur noch `vite build`.
+- `docker-compose.yml`: Der chat-service bekommt `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER` und `POSTGRES_PASSWORD`, aber kein `depends_on: postgres`. Der Grund steht als Kommentar dabei, mit Verweis auf Spec 3.4. Beim Gateway steht zusätzlich `CHAT_SERVICE_URL: http://chat-service:8080`. `.env.example` ist unverändert, weil keine neue `${…}`-Variable dazugekommen ist. `docker compose config` meldet genau ein `published:`.
+- `CHAT_SERVICE_URL` steht direkt in Compose und nicht in der `.env`. Dies liegt daran, dass sie nicht geheim ist, auf jedem Rechner gleich ist und zur Architektur gehört: Sie muss zum Namen des Dienstes in derselben Datei passen. In die `.env` gehören nur Geheimnisse wie die Passwörter.
+- README: Abschnitt «Starten» für einen frischen Klon, Abschnitt «Testen» mit `.\mvnw clean test` und dem Docker-Befehl für die web-ui, je mit Begründung, die Tabelle «Was gebaut wird» und die Einträge unter «Dokumente».
+- `docker compose up -d --build` war in der Cloud-Umgebung der KI nicht möglich, weil das Keycloak-Image von quay.io dort gesperrt ist. Stattdessen hat die KI den Stack ohne Keycloak aus den Jars nachgebaut und S2 bis S7 mit Chromium in drei Fenstern durchgespielt. Das ersetzt die Abnahme in Schritt 12 nicht, S1 prüfe ich dort selbst.
+- Dabei kam ein echter Fehler heraus: Beim Betreten eines stillen Raums wurde die Anzeige nie «verbunden». Spring schickt Status und Kopfzeilen eines `SseEmitter` erst mit dem ersten Byte. Ohne erstes Byte gab es also keine Kopfzeilen, kein `onopen` und keinen Verlauf. Korrektur: Der `StreamController` schickt beim Verbindungsaufbau die Kommentarzeile `:connected`, siehe «Änderungen nach dem Push». Neuer Test `sendsHeadersBeforeTheFirstMessage`, Gegenprobe ohne die Zeile: rot, «Ohne Nachricht kam keine Antwort». Danach alle 52 Tests des chat-service grün.
+- Warum die Tests des Gateways den Fehler nicht gemerkt haben: Die Attrappe schickt ihre Kopfzeilen sofort (`FakeChatService.java:209`) und nahm damit genau das Gegenteil des echten Verhaltens an. Eine Attrappe prüft nur ihre eigene Annahme. Darum braucht ein Vertrag zwischen zwei Diensten einen Test auf jeder Seite.
+- Kommt PostgreSQL erst nach dem Stream, zeigt die Seite «Verlauf zurzeit nicht verfügbar.», und der Verlauf erscheint erst beim nächsten `onopen`, weil `loadHistory` nur dort aufgerufen wird. Entscheidung zwischen (a) so lassen und in Spec 3.6 festhalten oder (b) bei 503 nach einigen Sekunden erneut laden: noch offen.
+
 ---
 
 ## Schritt 12 — Abnahme von Hand
@@ -755,3 +764,10 @@ docker run --rm -v "${PWD}/web-ui:/app" -w /app node:22 sh -c "npm ci && npx vit
 **Änderung:** Die Einstellung `spring.mvc.async.request-timeout=-1` aus Schritt 5, Punkt 5 wird nicht gesetzt.
 
 **Änderungsgrund:** Gegenprobe 3 mit `request-timeout: 5000`: Der 35-Sekunden-Test blieb grün. Die Einstellung gilt nur für asynchrone Antworten (zum Beispiel `SseEmitter` im chat-service). Der Stream-Endpunkt im Gateway ist `void` und schreibt synchron im Thread der Anfrage, also gibt es dort kein solches Zeitlimit. Spec 3.3 und 3.7 sind entsprechend angepasst. Zudem steht in Spec 3.3 neu, dass das Gateway die Kopfzeilen sofort mit `flushBuffer()` schickt, damit `onopen` auch in einem stillen Raum kommt.
+
+### Änderung (Schritt 11): Kommentarzeile `:connected` im chat-service
+
+**Änderung:** Der `StreamController` im chat-service schickt beim Verbindungsaufbau sofort die SSE-Kommentarzeile `:connected`. Neu ist dazu der Test `sendsHeadersBeforeTheFirstMessage` in `StreamIntegrationTest`. Spec 3.3 und 3.7 sind entsprechend ergänzt.
+
+**Änderungsgrund:** Beim ersten Lauf im Browser blieb die Seite beim Betreten eines stillen Raums hängen, und die Anzeige wurde nie «verbunden». Spring schickt Status und Kopfzeilen eines `SseEmitter` erst mit dem ersten Byte. In einem stillen Raum bekam das Gateway vom chat-service deshalb gar keine Antwort und wartete in `exchange(…)`. Der Browser bekam nie `onopen`, und die Seite lud den Verlauf nicht. In Schritt 5 war angenommen worden, der chat-service schicke die Kopfzeilen sofort. Das war nicht gemessen. Die Attrappe im Gateway schickt sie sofort, darum hat kein Test des Gateways den Fehler gemerkt. EventSource ignoriert Kommentarzeilen, und die Zählungen aus Bewertung 2 prüfen nur `id:` und `data:`.
+
