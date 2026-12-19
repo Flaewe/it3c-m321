@@ -483,6 +483,15 @@ Gegenprobe: `text.trim() === ""` vorübergehend durch `text === ""` ersetzen. Da
 
 **Geprüft und korrigiert:**
 
+- `npx vitest run src/Composer.test.jsx`: 9 Tests, alle grün, ohne Warnungen. Danach alle Tests der web-ui: 17 Tests, alle grün.
+- Gegenprobe mit `text === ""` statt `text.trim() === ""`: rot, beim Test mit den Leerzeichen an `toBeDisabled()`.
+- Nachfrage beim Grillen: Die zweite Prüfung von `isDisabled` in `handleSubmit` war durch keinen Test belegt. Der Test klickte nur auf den gesperrten Knopf, und dieser Klick kommt in jsdom gar nicht beim Formular an. Neu ist der Fall «auch ein Abschicken ohne Knopf sendet bei Leerzeichen nichts» mit `fireEvent.submit(form)`. Gegenprobe ohne die Prüfung in `handleSubmit`: rot.
+- Nachfrage beim Grillen: Der Test zum Netzwerkfehler prüfte nicht, ob der Knopf danach wieder verfügbar ist. Neu steht dort `expect(button).toBeEnabled()`. Gegenprobe mit `setSending(false)` am Ende von `try` statt im `finally`: rot an `toBeEnabled()`. Ohne die neue Zeile wäre der Test grün geblieben.
+- Alle Gegenproben sind zurückgestellt.
+- `event.preventDefault()` ist nötig. Ohne diese Zeile würde der Browser das Formular normal abschicken und die Seite neu laden. Dann wäre der ganze State weg: Name, `senderId`, Raum und der eingetippte Text. jsdom lädt keine Seiten, darum merkt das kein Unit-Test. Sehen würde man es erst im Browser bei S2 oder S3.
+- Korrektur an einer Frage der KI: Bei S7 ist der chat-service weg, nicht das Gateway. Das Gateway antwortet dann mit 502, und `fetch` wirft keine Ausnahme. Das `finally` braucht es für den Netzwerkfehler, wenn das Gateway selbst weg ist. Ohne `finally` bliebe der Knopf dann für immer gesperrt.
+- Dass die Fehlermeldung rot ist, prüft der Test nur über die Klasse `send-error`, weil Vitest die CSS-Dateien nicht lädt. Ob sie im Browser wirklich rot erscheint, zeigt S7 in Schritt 12.
+
 ---
 
 ## Schritt 9 — web-ui: Stream und Verlauf, mit Neuverbindung
