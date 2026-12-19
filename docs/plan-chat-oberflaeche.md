@@ -584,6 +584,14 @@ Gegenprobe: Die `senderId` vorübergehend in `ChatScreen` statt in `App` erzeuge
 
 **Geprüft und korrigiert:**
 
+- `npx vitest run src/App.test.jsx`: 4 Tests, alle grün. Danach alle Tests der web-ui: 30 Tests, alle grün, und `npm run build` gelingt.
+- Gegenprobe mit der `senderId` im `ChatScreen` statt in `App`: rot, `crypto.randomUUID` wurde 3-mal statt 1-mal aufgerufen. Einmal in `App`, weil die Zeile dort noch stand, und je einmal pro Betreten eines Raums.
+- Nachgeprüft beim Grillen: Mit `useState(createSenderId())` statt `useState(createSenderId)` ist der Test ebenfalls rot, 5 statt 1 Aufruf. Dies liegt daran, dass JavaScript das Argument bei jedem Rendern von `App` auswertet, also bei jedem Tippen und bei jedem Wechsel. React behält zwar nur den ersten Wert, aber `randomUUID` läuft trotzdem jedes Mal. Mit der Funktion ruft React sie nur beim ersten Rendern auf.
+- Beide Änderungen sind zurückgestellt.
+- Zusatz der KI: Die Liste scrollt bei einer neuen Nachricht ans Ende, damit bei S3 die neuen Nachrichten sichtbar sind. In jsdom lässt sich das nicht testen, weil jsdom nichts layoutet. S3 im Browser zeigt es.
+- «◄ Räume» setzt `currentRoomId` auf `null`, und `App.jsx` gibt in Zeile 38 mit einem frühen `return` den `StartScreen` zurück. Der `ChatScreen` verschwindet damit aus dem Baum. React ruft das Aufräumen von `useRoomStream` auf, und das schliesst den alten Stream, bevor der neue Raum seinen eigenen öffnet.
+- `StartScreen` übergibt `onClick={() => onSelectRoom(room.id)}`. Mit `onClick={onSelectRoom(room.id)}` würde `onSelectRoom` schon beim Rendern für jeden Knopf aufgerufen, und die Seite spränge sofort in den letzten Raum, ohne Klick und mit leerem Namen.
+
 ---
 
 ## Schritt 11 — In den Stack
