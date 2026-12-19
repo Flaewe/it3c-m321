@@ -326,6 +326,14 @@ Danach alles zurückstellen.
 
 **Geprüft und korrigiert:**
 
+- `.\mvnw -pl web-gateway test "-Dtest=StreamProxyIntegrationTest"`: 7 Tests, alle grün, in rund 38 Sekunden wegen des 35-Sekunden-Tests. Danach alle Tests des web-gateway: 27 Tests, alle grün.
+- Gegenprobe 1 ohne das Weitergeben von `Last-Event-ID`: rot, die Attrappe bekam `null` statt `"abc"`.
+- Gegenprobe 2 mit `retrieve().body(String.class)` statt `exchange(…)`: rot, solange der Stream offen war, kam nichts an.
+- Gegenprobe 3 mit `request-timeout: 5000`: Der 35-Sekunden-Test blieb grün. Die Einstellung ist also wirkungslos und wird weggelassen, siehe «Änderungen nach dem Push». Dies liegt daran, dass der Endpunkt `void` ist und synchron im Thread der Anfrage schreibt. Es läuft keine Uhr wie beim `SseEmitter`. Der Preis dafür ist ein Thread von Tomcat pro offenem Stream.
+- Zusätzliche Gegenprobe ohne das `catch` beim Lesen: rot, im laufenden Stream stand «Chat-Dienst nicht erreichbar.». Dies liegt daran, dass RestClient jede `IOException` im `exchange`-Block als `ResourceAccessException` verpackt, also greift der 502-Handler. Die Antwort ist zu diesem Zeitpunkt jedoch schon committed: Status 200 und Kopfzeilen sind verschickt, und nur der Text des 502 landet noch im Körper.
+- Zusätzliche Gegenprobe ohne `flushBuffer()`: rot, Status 0 statt 200. Ohne diese Zeile kommen Status und Kopfzeilen erst mit dem ersten Ereignis beim Browser an. In einem stillen Raum gäbe es dann kein `onopen`, und die Seite würde den Verlauf nicht laden.
+- Alle Gegenproben sind zurückgestellt.
+
 ---
 
 ## Schritt 6 — web-ui: Projekt umstellen und Doppelte erkennen
@@ -697,3 +705,9 @@ docker run --rm -v "${PWD}/web-ui:/app" -w /app node:22 sh -c "npm ci && npx vit
 
 - Mit `spring-boot-starter-jdbc` baut Spring beim Start eine DataSource. Ohne `spring.datasource.url` scheitert der Start, und 37 bestehende Tests wurden rot. Mit dem Block sind alle 45 grün.
 - Bei `RANDOM_PORT` läuft der HTTP-Aufruf in einem anderen Thread mit eigener Verbindung. Er sieht keine Zeilen aus einer noch offenen Test-Transaktion und bekäme `[]`.
+
+### Änderung (Schritt 5): kein `spring.mvc.async.request-timeout` im Gateway
+
+**Änderung:** Die Einstellung `spring.mvc.async.request-timeout=-1` aus Schritt 5, Punkt 5 wird nicht gesetzt.
+
+**Änderungsgrund:** Gegenprobe 3 mit `request-timeout: 5000`: Der 35-Sekunden-Test blieb grün. Die Einstellung gilt nur für asynchrone Antworten (zum Beispiel `SseEmitter` im chat-service). Der Stream-Endpunkt im Gateway ist `void` und schreibt synchron im Thread der Anfrage, also gibt es dort kein solches Zeitlimit. Spec 3.3 und 3.7 sind entsprechend angepasst. Zudem steht in Spec 3.3 neu, dass das Gateway die Kopfzeilen sofort mit `flushBuffer()` schickt, damit `onopen` auch in einem stillen Raum kommt.

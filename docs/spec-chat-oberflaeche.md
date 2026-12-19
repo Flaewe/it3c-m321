@@ -165,7 +165,7 @@ Das Format ist genau gleich wie das, was der chat-service sendet (Spec Live-Zust
 Innerhalb von `exchange(…)` macht das Gateway Folgendes:
 
 1. Antwortet der chat-service nicht mit 200, gibt das Gateway diesen Status und den Körper unverändert weiter, zum Beispiel 400 bei einer ungültigen `roomId`.
-2. Sonst setzt es `Content-Type: text/event-stream` und `Cache-Control: no-cache`.
+2. Sonst setzt es `Content-Type: text/event-stream` und `Cache-Control: no-cache` und schickt Status und Kopfzeilen mit `flushBuffer()` sofort an den Browser, noch bevor die erste Zeile vom chat-service kommt. Ohne das kämen sie erst mit dem ersten Ereignis an. In einem Raum, in dem gerade niemand schreibt, würde EventSource dann nie `onopen` auslösen, und die Seite würde den Verlauf nicht laden (5.3).
 3. Danach liest es den Datenstrom Zeile für Zeile, schreibt jede Zeile in die Antwort an den Browser und ruft danach `flush()` auf.
 
 Das Schreiben muss innerhalb von `exchange(…)` passieren. Dies liegt daran, dass RestClient die Verbindung zum chat-service schliesst, sobald `exchange(…)` zurückkehrt.
@@ -173,7 +173,7 @@ Das Schreiben muss innerhalb von `exchange(…)` passieren. Dies liegt daran, da
 **Kein Puffer, keine Kompression, kein Zeitlimit:** Das Gateway puffert den Stream nicht und setzt keine Kompression auf `text/event-stream`. Zudem gibt es kein Zeitlimit, nach dem eine inaktive Verbindung geschlossen wird. Das gilt an zwei Stellen:
 
 - **RestClient:** Für den Stream wird kein Read-Timeout gesetzt.
-- **Spring MVC im Gateway selbst:** Spring hat für lange Antworten ein eigenes Zeitlimit von etwa 30 Sekunden, das aus Bewertung 2 bekannt ist. Dieses wird im Gateway mit `spring.mvc.async.request-timeout=-1` ausgeschaltet.
+- **Spring MVC im Gateway selbst:** Das Zeitlimit von etwa 30 Sekunden aus Bewertung 2 gilt hier nicht, deshalb braucht es keine Einstellung. Dies liegt daran, dass `spring.mvc.async.request-timeout` nur für asynchrone Requests gilt, zum Beispiel für den `SseEmitter` im chat-service. Der Stream-Endpunkt im Gateway schreibt jedoch selbst und läuft synchron im Thread der Anfrage. Gemessen mit Gegenprobe 3 in Schritt 5 des Plans: Mit `request-timeout: 5000` blieb der 35-Sekunden-Test grün. Der Preis dafür: Jeder offene Stream belegt einen Thread von Tomcat. Für zwei Räume und wenige Fenster ist das kein Problem.
 
 **Fehler beim Verbindungsaufbau:** Erreicht das Gateway den chat-service nicht, wirft `exchange(…)` eine `ResourceAccessException`, bevor etwas an den Browser geschrieben wurde. Das Gateway antwortet dann mit 502 und `text/plain`, nicht mit `text/event-stream` (3.7). Was die Seite dann macht, steht in 5.6.
 
@@ -246,7 +246,7 @@ Die Seite funktioniert nur, wenn das Backend an mehreren Stellen angepasst wird.
 |---|---|---|
 | web-gateway, `SecurityConfig.java` | Die drei `/api/…`-Pfade und `/error` ohne Token zulassen | Heute steht in Zeile 42 `anyRequest().authenticated()`. Ohne Login würde deshalb jeder Aufruf mit 401 abgelehnt. In dieser Ausbaustufe gibt es jedoch keine Anmeldung (1.2). Warum auch `/error` dazugehört, steht unten. |
 | web-gateway, `ChatProxyController` (neu) | Senden, Verlauf und Stream weiterleiten. Ist der chat-service nicht erreichbar, mit `502` und `text/plain` antworten | Der Browser erreicht das Gateway weiterhin, nur das Gateway bekommt keine Verbindung zum chat-service. Ohne eigene Antwort käme ein 500 mit Spring-Fehlerseite, und die Seite könnte diesen Fall nicht von anderen Fehlern unterscheiden (S7). |
-| web-gateway, Stream-Weiterleitung | RestClient mit `exchange(…)`, Zeile für Zeile mit `flush()`, `Last-Event-ID` weiterreichen, kein Zeitlimit | Siehe 3.3. Ohne `exchange(…)` würde der Stream nie beim Browser ankommen. Ohne `Last-Event-ID` wäre das Nachholen aus Bewertung 2 hinter dem Gateway tot. Mit einem Zeitlimit würde der Stream nach etwa 30 Sekunden geschlossen. |
+| web-gateway, Stream-Weiterleitung | RestClient mit `exchange(…)`, Kopfzeilen sofort mit `flushBuffer()`, danach Zeile für Zeile mit `flush()`, `Last-Event-ID` weiterreichen, kein Read-Timeout | Siehe 3.3. Ohne `exchange(…)` würde der Stream nie beim Browser ankommen. Ohne `flushBuffer()` gäbe es in einem stillen Raum kein `onopen`. Ohne `Last-Event-ID` wäre das Nachholen aus Bewertung 2 hinter dem Gateway tot. Mit einem Read-Timeout würde der Stream in einem stillen Raum abbrechen. Eine Einstellung für das Zeitlimit von Spring MVC braucht es nicht, weil der Endpunkt synchron läuft. |
 | web-gateway, `Dockerfile` | Keine Änderung nötig, nur prüfen | Das Dockerfile hat schon eine Stufe `ui` mit `node:22-alpine`, die die web-ui baut und nach `static/` kopiert. Das erfüllt das Blatt: «Wer ein Build-Werkzeug braucht, baut im Dockerfile». Spring Boot liefert alles unter `static/` von selbst aus. |
 | `docker-compose.yml` | Der chat-service bekommt `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER` und `POSTGRES_PASSWORD`, aber bewusst **kein** `depends_on: postgres` | Der chat-service braucht die Verbindungsdaten für `/history`. Er liest sie mit denselben Variablen wie der batch-writer (Spec batch-writer 5.1). Ein `depends_on: postgres` würde jedoch «startet auch ohne Datenbank» (3.4) widersprechen. |
 | chat-service | Neuer Endpunkt `GET /history`, Start auch ohne Datenbank | Siehe 3.4. |
