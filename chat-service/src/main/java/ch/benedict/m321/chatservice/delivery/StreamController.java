@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.util.UUID;
 
 /**
@@ -47,9 +48,11 @@ public class StreamController {
      */
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestParam UUID roomId,
-                             @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
+                             @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) throws IOException {
         SseEmitter emitter = new SseEmitter(NO_TIMEOUT);
         RoomChannel channel = roomChannels.channelFor(roomId);
+
+        sendConnectedComment(emitter);
 
         emitter.onCompletion(() -> channel.unsubscribe(emitter));
         emitter.onTimeout(() -> channel.unsubscribe(emitter));
@@ -58,5 +61,21 @@ public class StreamController {
         channel.subscribe(emitter, lastEventId);
         log.debug("Client subscribed to room {} with Last-Event-ID {}", roomId, lastEventId);
         return emitter;
+    }
+
+    /**
+     * Schickt sofort eine Kommentarzeile ":connected", noch bevor es eine
+     * Nachricht gibt.
+     *
+     * Spring schickt Status und Kopfzeilen eines Streams erst mit dem ersten
+     * geschriebenen Byte. Ohne diese Zeile bekäme ein Client in einem stillen
+     * Raum gar keine Antwort, bis jemand schreibt. Der Browser meldet dann nie
+     * «onopen», und die Chat-Oberfläche lädt den Verlauf nicht (Spec
+     * Chat-Oberfläche 5.3). Eine Kommentarzeile ist gültiges SSE ohne id: und
+     * ohne data:, EventSource ignoriert sie.
+     */
+    private void sendConnectedComment(SseEmitter emitter) throws IOException {
+        SseEmitter.SseEventBuilder comment = SseEmitter.event().comment("connected");
+        emitter.send(comment);
     }
 }
