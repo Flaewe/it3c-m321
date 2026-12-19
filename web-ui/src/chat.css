@@ -1,0 +1,65 @@
+/* Aussehen der Nachrichten (Spec 4.2). */
+
+/*
+ * Der Nachrichtenbereich. overflow-wrap: anywhere bricht auch ein Wort ohne
+ * Leerzeichen am Rand um, zum Beispiel 2000-mal «a» (S6). Ohne diese Regel
+ * würde das Wort die Breite sprengen, und es gäbe einen waagrechten
+ * Scrollbalken. Die Regel wird an alle Nachrichten darin vererbt.
+ */
+.message-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* Eine Nachricht: Kasten mit abgerundeten Ecken, höchstens drei Viertel breit. */
+.message {
+  max-width: 75%;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+/* Eigene Nachricht: rechts, hellblau. */
+.message-own {
+  align-self: flex-end;
+  text-align: right;
+  background-color: #d6ebff;
+}
+
+/* Fremde Nachricht: links, grau. */
+.message-foreign {
+  align-self: flex-start;
+  text-align: left;
+  background-color: #eeeeee;
+}
+
+/* Absender und Uhrzeit über dem Text, etwas kleiner und blasser. */
+.message-header {
+  font-size: 0.8em;
+  color: #555555;
+  margin-bottom: 2px;
+}
+
+/* Eingabefeld und «Senden» unter der Liste (Spec 4.2). */
+.composer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid #cccccc;
+}
+
+/* Das Feld nimmt den ganzen Platz neben dem Knopf ein. */
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+}
+
+/* Fehler beim Senden: rot, auf einer eigenen Zeile über dem Feld (Spec 5.8). */
+.send-error {
+  flex-basis: 100%;
+  color: #c00000;
+}
