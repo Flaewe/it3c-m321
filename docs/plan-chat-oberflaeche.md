@@ -684,16 +684,16 @@ docker run --rm -v "${PWD}/web-ui:/app" -w /app node:22 sh -c "npm ci && npx vit
 
 | Szenario | Gemessen | Erwartet | Ergebnis |
 |---|---|---|---|
-| Tests Backend | | alles grün, `BUILD SUCCESS` | |
-| Tests web-ui | | alles grün, beide Pflichttests dabei | |
-| S1 | | alle Dienste laufen, nur `web-gateway` mit `->`, Startbildschirm sichtbar | |
-| S8 | | Kommentare und Namen ok, README vollständig, `.env` und `node_modules` 0 Treffer, kein `innerHTML`, `overflow-wrap` vorhanden, kein `Access-Control` | |
-| S2 | | Räume gesperrt bei leerem Namen, 3 Nachrichten älteste oben, je «S2» und Uhrzeit | |
-| S3 | | 6 Nachrichten in beiden Fenstern, je nach ≤ 2 s, keine doppelt, eigen rechts mit «Du» | |
-| S4 | | Raum B zeigt nichts aus A, nach Wechsel Verlauf von A, neue Nachricht kommt an, kein Neuladen, 1 Stream offen | |
-| S6 | | `<img>` als Text ohne Alert, 2000 «a» brechen um ohne Scrollbalken, Knopf gesperrt bei Leerzeichen | |
-| S7 | | rote Meldung «Chat-Dienst nicht erreichbar», Text bleibt, «Senden» wieder verfügbar, nach Start klappt Senden | |
-| S5 | | Anzeige grau, dann von selbst grün, beide Nachrichten genau einmal, alte Nachrichten vollständig | |
+| Tests Backend | 106 Tests: chat-service 52, web-gateway 27, batch-writer 27; keine Fehler | alles grün, `BUILD SUCCESS` | Bestanden |
+| Tests web-ui | 5 Testdateien, 30 Tests; alle grün, `MessageItem`- und `mergeMessages`-Pflichttests enthalten | alles grün, beide Pflichttests dabei | Bestanden |
+| S1 | Frischer Klon von `origin/main` bei `61e085f`; `.env` aus `.env.example`. Alle 6 Dienste laufen; nur `web-gateway` veröffentlicht `0.0.0.0:8080->8080/tcp`; nach dem Start antworten `/` und `/api/history` mit 200; Startbildschirm zeigt Namensfeld und beide Räume. Der erste Aufruf von `/api/history` während des Starts erhielt 502. Das ist erwartet, der chat-service startete noch (Spec 3.7). `web-ui/package-lock.json` ist enthalten | frischer Klon mit `.env` aus `.env.example`, alle Dienste laufen, nur `web-gateway` mit `->`, Startbildschirm sichtbar | Bestanden |
+| S8 | Quelltextdateien geprüft: Kommentare und sprechende Namen vorhanden. README beschreibt `.env`, Start und `localhost:8080`. `.env` und `node_modules` nicht getrackt; keine Treffer für `dangerouslySetInnerHTML`, `innerHTML` oder `Access-Control`; `overflow-wrap: anywhere` vorhanden | Kommentare und Namen ok, README vollständig, `.env` und `node_modules` 0 Treffer, kein `innerHTML`, `overflow-wrap` vorhanden, kein `Access-Control` | Bestanden |
+| S2 | Leerer Name sperrt beide Räume. Prüfer sieht «Nachricht 1» bis «Nachricht 3» in richtiger Reihenfolge, jeweils mit Absender S2 und Uhrzeit | Räume gesperrt bei leerem Namen, 3 Nachrichten älteste oben, je «S2» und Uhrzeit | Bestanden |
+| S3 | Anna → Ben: 113 ms, Anna → Carla: 116 ms; Ben → Anna: 121 ms, Ben → Carla: 133 ms (jeweils ab Klick auf «Senden» bis Anzeige im anderen Fenster). Jede Testnachricht steht genau einmal im jeweiligen Zielfenster; die sechs zuvor gesendeten Nachrichten ebenfalls je einmal. In beiden Fenstern stehen die eigenen Nachrichten rechts mit «Du» und die fremden links mit dem Namen des Absenders | 6 Nachrichten in beiden Fenstern, je nach ≤ 2 s, keine doppelt, eigene rechts mit «Du», fremde links mit Namen | Bestanden: alle gemessenen Übertragungen deutlich unter 2 s |
+| S4 | Solange Carla in «Entwicklung» ist, sieht sie keine Nachrichten aus «Allgemein». Danach wechselt sie nach «Allgemein» ohne Neuladen; Name bleibt, Verlauf erscheint, und eine neue Nachricht aus «Allgemein» kommt nach dem Wechsel bei ihr an. Browser-Request-Tracking: Anfrage für «Entwicklung» endet beim Wechsel mit `ERR_ABORTED` (nicht mehr offen); für «Allgemein» bleibt genau eine Anfrage `pending` | Raum B zeigt nichts aus A, nach Wechsel Verlauf von A, neue Nachricht kommt an, kein Neuladen, 1 Stream offen | Bestanden: nach dem Wechsel genau 1 Stream offen |
+| S6 | `<img src=x onerror=alert(1)>` erscheint wörtlich, kein Alert. Exakt 2000 «a» gesendet; Dokumentbreite bleibt 750/750. Leer und nur Leerzeichen: Senden deaktiviert, keine Requests | `<img>` als Text ohne Alert, 2000 «a» brechen um ohne Scrollbalken, Knopf gesperrt bei Leerzeichen | Bestanden |
+| S7 | Bei gestopptem chat-service erscheint die rote Meldung; «S7 bleibt» bleibt im Feld und Senden wird wieder aktiv. Nach dem Start wird dieselbe Nachricht zugestellt | rote Meldung «Chat-Dienst nicht erreichbar», Text bleibt, «Senden» wieder verfügbar, nach Start klappt Senden | Bestanden |
+| S5 | Beim Neustart beide Anzeigen grau, danach selbständig grün. Ein Sendeversuch während des Neustarts zeigte die Fehlermeldung, und der Text blieb im Feld. Ben sendet nach dem Neustart 2 Nachrichten, beide genau einmal bei Anna. Beide Fenster behalten den alten Verlauf vollständig, keine Nachricht doppelt | Anzeige grau, dann von selbst grün, beide Nachrichten genau einmal, alte Nachrichten vollständig | Bestanden |
 
 ---
 
