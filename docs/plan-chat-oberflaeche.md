@@ -539,6 +539,17 @@ Danach beides zurückstellen.
 
 **Geprüft und korrigiert:**
 
+- `npx vitest run src/useRoomStream.test.jsx`: 9 Tests, alle grün, ohne act-Warnungen. Danach alle Tests der web-ui: 26 Tests, alle grün.
+- Beim ersten Lauf war ein Test rot, und der Fehler lag im Test der KI. Die Hilfsfunktion `openSources` zählte nur, ob `close()` aufgerufen wurde. Das erste EventSource von Raum B hatte der Browser aber selbst mit `CLOSED` aufgegeben und galt deshalb fälschlich als offen. Jetzt zählt der `readyState`.
+- Gegenprobe 1 ohne den Zweig für `EventSource.CLOSED`: rot, zwei Tests, weil es bei einem statt zwei EventSource blieb.
+- Gegenprobe 2, das Aufräumen schliesst das erste statt des aktuellen EventSource: rot, das zweite blieb offen.
+- Nachfrage beim Grillen: Ein verspäteter 503 aus dem alten Raum könnte im neuen Raum den Hinweis setzen. Neu ist der Fall «ein verspäteter 503 aus dem alten Raum setzt im neuen keinen Hinweis». Gegenprobe ohne die Prüfung auf `active` nach `await fetch`: rot, `historyUnavailable` war in Raum A `true`.
+- Alle Gegenproben sind zurückgestellt.
+- Bei einem Ausfall des chat-service von etwa 7 Sekunden versucht es zuerst der Browser selbst einmal. Dieser Versuch bekommt 502, und EventSource wird `CLOSED`. Danach öffnet die Seite alle 2 Sekunden ein neues, immer nur eines gleichzeitig, bis eines 200 bekommt. Die Pause wächst nicht. Die etwa 3 Sekunden bis zum ersten Versuch des Browsers stehen nicht im Code. Der Server könnte sie mit einer `retry:`-Zeile ändern, und der chat-service schickt keine. Die geschätzten 3 bis 4 EventSource habe ich nicht gemessen. Das zeigt S5 in Schritt 12 im Netzwerk-Tab.
+- `setView` bekommt eine Funktion und keinen Wert. Dies liegt daran, dass die Handler im Effekt entstehen, der nur beim Raumwechsel läuft. Mit einem Wert sähen sie immer die leere Liste vom Betreten des Raums. Zudem würden sich zwei Updates kurz nacheinander überschreiben.
+- `active` schützt vor allem `setHistoryUnavailable`, das keine `roomId` hat und darum von `mergeMessages` nicht gefiltert wird. Die Prüfung steht nach jedem `await`, weil an jeder dieser Stellen der Raum inzwischen gewechselt haben kann.
+- Committet und gepusht: `91f5288` auf `main`.
+
 ---
 
 ## Schritt 10 — web-ui: Die zwei Bildschirme zusammensetzen
