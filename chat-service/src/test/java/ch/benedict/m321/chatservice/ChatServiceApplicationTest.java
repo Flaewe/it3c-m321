@@ -12,6 +12,13 @@ import org.springframework.boot.test.context.SpringBootTest;
  * Hintergrund alle paar Sekunden wieder. Der Start wartet nicht darauf.
  * Genau so soll es auch im Betrieb sein: Ist RabbitMQ kurz weg, startet
  * der Dienst trotzdem und verbindet sich, sobald der Broker da ist.
+ *
+ * Eine Datenbank wird ebenfalls nicht gebraucht. Spring baut zwar beim
+ * Start den Verbindungs-Pool für /history, verbindet sich aber noch nicht:
+ * initialization-fail-timeout: -1 in application.yml sagt dem Pool, dass er
+ * ohne Datenbank starten darf, und sql.init.mode: never verhindert, dass
+ * Spring beim Start ein SQL-Skript ausführen will. Die erste Verbindung
+ * entsteht erst beim ersten Aufruf von /history (Spec 3.4).
  */
 @SpringBootTest
 class ChatServiceApplicationTest {

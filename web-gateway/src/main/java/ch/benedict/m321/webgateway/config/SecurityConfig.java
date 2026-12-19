@@ -39,6 +39,15 @@ public class SecurityConfig {
                 // Die Web-App muss geladen werden können, bevor sich jemand
                 // anmeldet. Die Anmeldung passiert erst danach im Browser.
                 .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico").permitAll()
+                // Die Chat-Oberfläche hat in dieser Ausbaustufe keine Anmeldung
+                // (Spec Chat-Oberfläche 1.2). Senden, Stream und Verlauf gehen
+                // deshalb ohne Token. Alles andere unter /api bleibt geschützt.
+                .requestMatchers("/api/messages", "/api/stream", "/api/history").permitAll()
+                // Antwortet das Gateway selbst mit einem Fehler, zum Beispiel 400
+                // bei einer ungültigen roomId, leitet Spring intern auf /error
+                // weiter. Fiele /error unter anyRequest().authenticated(), bekäme
+                // der Browser 401 statt des eigentlichen Fehlers.
+                .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated());
 
         http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
