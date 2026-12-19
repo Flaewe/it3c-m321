@@ -9,8 +9,10 @@
 # anderen Dienste sprechen nur im internen Netz chat-net miteinander.
 services:
 
-  # Der einzige Dienst mit einem Port nach aussen. Er prüft die Tokens und
-  # reicht Keycloak unter /auth durch, damit der Browser es erreichen kann.
+  # Der einzige Dienst mit einem Port nach aussen. Er liefert die Seite der
+  # Chat-Oberfläche aus, reicht /api/messages, /api/stream und /api/history
+  # an den chat-service weiter und Keycloak unter /auth, damit der Browser
+  # beide erreichen kann.
   web-gateway:
     build:
       context: .
@@ -22,6 +24,9 @@ services:
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/auth/realms/chat/protocol/openid-connect/certs
       # Muss zu KC_HOSTNAME unten passen, sonst scheitert jeder Login.
       KEYCLOAK_ISSUER_URI: http://localhost:8080/auth/realms/chat
+      # Wohin Senden, Stream und Verlauf gehen. Derselbe Wert steht als
+      # Vorgabe in application.yml und hier nur, damit man ihn sieht.
+      CHAT_SERVICE_URL: http://chat-service:8080
     depends_on:
       # Absichtlich service_started und nicht service_healthy: Keycloak
       # bringt keinen Healthcheck mit, der in einer Zeile zu schreiben wäre
@@ -53,7 +58,17 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      # Für GET /history liest der chat-service die Tabelle message, mit
+      # denselben Variablen wie der batch-writer.
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
+      # Bewusst KEIN depends_on auf postgres. Der chat-service startet und
+      # stellt live zu, auch wenn die Datenbank fehlt. Nur /history antwortet
+      # dann mit 503 (Spec Chat-Oberfläche 3.4). Ein depends_on würde den
+      # Live-Weg an die Datenbank binden.
       rabbitmq:
         condition: service_healthy
     networks:
@@ -82,7 +97,8 @@ services:
     networks:
       - chat-net
 
-  # Die Datenbank. Nur der batch-writer schreibt hinein.
+  # Die Datenbank. Nur der batch-writer schreibt hinein, der chat-service
+  # liest daraus den Verlauf.
   postgres:
     image: postgres:16-alpine
     environment:

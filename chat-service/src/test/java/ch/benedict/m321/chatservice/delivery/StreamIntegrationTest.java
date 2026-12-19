@@ -123,6 +123,33 @@ class StreamIntegrationTest {
     }
 
     /**
+     * Status und Kopfzeilen kommen sofort, auch wenn im Raum niemand schreibt.
+     * Spring schickt sie erst mit dem ersten Byte. Darum schreibt der
+     * StreamController gleich eine Kommentarzeile. Ohne sie meldet EventSource
+     * im Browser nie «onopen», und die Chat-Oberfläche lädt in einem stillen
+     * Raum keinen Verlauf (Spec Chat-Oberfläche 5.3).
+     */
+    @Test
+    void sendsHeadersBeforeTheFirstMessage() throws Exception {
+        UUID roomId = UUID.randomUUID();
+
+        try (SseTestClient client = connect(roomId, null)) {
+            waitForSubscribers(roomId, 1);
+            long deadline = System.currentTimeMillis() + 2000;
+            String contentType = client.contentType();
+            while (contentType == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+                contentType = client.contentType();
+            }
+
+            assertNotNull(contentType, "Ohne Nachricht kam keine Antwort");
+            assertTrue(contentType.startsWith("text/event-stream"), contentType);
+            List<String> ids = client.ids();
+            assertEquals(0, ids.size());
+        }
+    }
+
+    /**
      * Der Server schliesst den Stream nicht von sich aus (1.2). Wir warten
      * länger als die 2 Sekunden, die der Server hier als Vorgabe hat. Die
      * Nachricht muss trotzdem ankommen.
