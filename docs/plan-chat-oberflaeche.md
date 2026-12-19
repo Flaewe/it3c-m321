@@ -390,6 +390,13 @@ Gegenprobe: In `mergeMessages` die Prüfung gegen `seenIds` vorübergehend entfe
 
 **Geprüft und korrigiert:**
 
+- Die Dateien mit TypeScript und Keycloak sind gelöscht, `typescript` und `@types/*` aus der `package.json` entfernt. Das Skript `build` ist jetzt nur noch `vite build`. Die vorhandenen Hauptversionen sind geblieben: Vite 7, Vitest 3, React 19.
+- `npm ci && npx vitest run && npm run build` im Container `node:22`: 4 Tests, alle grün. `pkce.test.ts` läuft nicht mehr mit, weil es gelöscht ist. `npm run build` gelingt ohne `tsc`.
+- Gegenprobe ohne die Prüfung gegen `seenIds`: Der Pflichttest wird rot, mit 13 statt 6 Nachrichten. m1 bis m3 stehen doppelt, m4 und m5 dreifach. Damit sind beide Grenzen belegt: Stream und Verlauf (m4 und m5 kamen zuerst aus dem Stream) und die Neuverbindung (der zweite Verlauf hat alles noch einmal gebracht). Die KI hatte die Ausgabe zuerst abgeschnitten, nur einen Teil der Doppelten gesehen und die Frage dazu falsch gestellt. Die Zeile ist wieder zurückgestellt.
+- `mergeMessages` gibt eine Kopie von Set und Liste zurück, statt das Übergebene zu verändern. Dies liegt daran, dass React den State mit `Object.is` vergleicht. Zudem ruft React im StrictMode, den `main.jsx` verwendet, jede Update-Funktion in der Entwicklung zweimal auf. Mit einem veränderten Set würde eine neue Nachricht beim zweiten Aufruf als doppelt gelten und verschwinden.
+- Sortiert wird mit `Date.parse`, und das kennt nur Millisekunden. Zwei Nachrichten in derselben Millisekunde gelten als gleich alt. Die stabile Sortierung behält dann die Reihenfolge aus dem Verlauf bei, die der chat-service auf die Mikrosekunde genau sortiert hat. Angezeigt wird ohnehin nur `HH:MM`.
+- `npm audit` meldet 6 Schwachstellen, alle nur in den Werkzeugen für Tests und Build. Für die ausgelieferte Seite meldet `npm audit --omit=dev` 0. Ein Update auf Vitest 5 wäre eine neue Hauptversion, darum bleibt es so.
+
 ---
 
 ## Schritt 7 — web-ui: Eine Nachricht anzeigen
